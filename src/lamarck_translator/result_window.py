@@ -70,6 +70,14 @@ CLICK_SLOP_PX = 4
 # Centre of the drawn status mark inside a history tab.
 STATUS_ICON_X = 15
 
+# Where the close cross sits, measured from the tab's right edge, and how far
+# from its centre a click still counts as hitting it.
+CLOSE_ICON_INSET = 14
+CLOSE_HIT_RADIUS = 10
+
+# The strip's own height plus room for the thin horizontal scrollbar.
+HISTORY_STRIP_HEIGHT = 40
+
 HWND_TOPMOST = -1
 HWND_NOTOPMOST = -2
 SWP_NOSIZE = 0x0001
@@ -371,6 +379,33 @@ QFrame#statusPill[state="error"] QLabel {
 QWidget#historyStrip {
     background: transparent;
     border: none;
+}
+QScrollArea#historyScroll {
+    background: transparent;
+    border: none;
+}
+QScrollBar:horizontal {
+    height: 6px;
+    margin: 0;
+    background: transparent;
+    border: none;
+}
+QScrollBar::handle:horizontal {
+    min-width: 36px;
+    background: $scroll_handle;
+    border-radius: 3px;
+}
+QScrollBar::handle:horizontal:hover {
+    background: $scroll_handle_hover;
+}
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
+    width: 0;
+    height: 0;
+    background: transparent;
+    border: none;
+}
+QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {
+    background: transparent;
 }
 QPushButton#historyTab {
     outline: none;
@@ -959,12 +994,18 @@ class HistoryTab(QPushButton):
 
     SPIN_MS = 60
 
+    close_requested = Signal(int)
+
     def __init__(self, job_id: int, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.job_id = job_id
         self.setObjectName("historyTab")
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        # The cross appears on hover, so the strip stays quiet when the pointer
+        # is elsewhere; the active tab keeps its cross so it can always be shut.
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
+        self._hovered = False
         # A tab is a click target, not a keyboard stop. Taking focus would
         # draw the style's dotted focus rectangle over the tab.
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -979,6 +1020,39 @@ class HistoryTab(QPushButton):
     def _advance_spinner(self) -> None:
         self._angle = (self._angle + 24) % 360
         self.update()
+
+    def _close_centre(self) -> QPointF:
+        return QPointF(self.width() - CLOSE_ICON_INSET, self.height() / 2)
+
+    def shows_close(self) -> bool:
+        return self._hovered or self.isChecked()
+
+    def hits_close(self, point: QPoint) -> bool:
+        if not self.shows_close():
+            return False
+        offset = QPointF(point) - self._close_centre()
+        return (offset.x() ** 2 + offset.y() ** 2) <= CLOSE_HIT_RADIUS**2
+
+    def enterEvent(self, event: QEvent) -> None:  # noqa: N802
+        self._hovered = True
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event: QEvent) -> None:  # noqa: N802
+        self._hovered = False
+        self.update()
+        super().leaveEvent(event)
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        # The cross is painted on top of the tab rather than being its own
+        # widget, so the click has to be claimed before the button sees it.
+        if event.button() == Qt.MouseButton.LeftButton and self.hits_close(
+            event.position().toPoint()
+        ):
+            event.accept()
+            self.close_requested.emit(self.job_id)
+            return
+        super().mousePressEvent(event)
 
     def render_job(self, job: "TranslationJob", active: bool, colors: dict) -> None:
         self._status, self._seen, self._colors = job.status, job.seen, colors
@@ -1036,6 +1110,18 @@ class HistoryTab(QPushButton):
             painter.drawLine(QPointF(centre.x() - 1.2, centre.y() + 2.9),
                              QPointF(centre.x() + 4.0, centre.y() - 3.0))
 
+        if self.shows_close():
+            cross = QColor(self._colors.get("ghost_fg", "#8A94A6"))
+            painter.setPen(
+                QPen(cross, 1.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
+            )
+            spot = self._close_centre()
+            arm = 3.3
+            painter.drawLine(QPointF(spot.x() - arm, spot.y() - arm),
+                             QPointF(spot.x() + arm, spot.y() + arm))
+            painter.drawLine(QPointF(spot.x() + arm, spot.y() - arm),
+                             QPointF(spot.x() - arm, spot.y() + arm))
+
 
 def clamp_pair_font_size(font_px: int) -> int:
     return max(MIN_PAIR_FONT_PX, min(MAX_PAIR_FONT_PX, int(font_px)))
@@ -1070,6 +1156,7 @@ class ResultWindow(QWidget):
         self._pages: dict[int, PairsPage] = {}
         self._tabs: dict[int, HistoryTab] = {}
         self._active_page: PairsPage | None = None
+        self._scrolled_to_id: int | None = None
         # Placeholders until main.py reports the configured pair; they are the
         # same defaults config.py ships, so the window never shows a blank.
         self._text_hotkey = "Alt+C"
@@ -1165,12 +1252,30 @@ class ResultWindow(QWidget):
         self.history_strip = QWidget()
         self.history_strip.setObjectName("historyStrip")
         self.history_layout = QHBoxLayout(self.history_strip)
-        self.history_layout.setContentsMargins(0, 0, 0, 2)
+        self.history_layout.setContentsMargins(0, 0, 0, 0)
         self.history_layout.setSpacing(6)
-        self.history_strip.hide()
+        # The stretch holds the tabs at their own width. Without it the layout
+        # shares the strip out between them, and past five they overlap: each
+        # one covers the right of the one before, including its close cross.
+        self.history_layout.addStretch(1)
+
+        self.history_scroll = QScrollArea()
+        self.history_scroll.setObjectName("historyScroll")
+        self.history_scroll.setWidget(self.history_strip)
+        self.history_scroll.setWidgetResizable(True)
+        self.history_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.history_scroll.setFixedHeight(HISTORY_STRIP_HEIGHT)
+        self.history_scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded
+        )
+        self.history_scroll.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self.history_scroll.viewport().installEventFilter(self)
+        self.history_scroll.hide()
 
         self.content_stack.addWidget(self.message_output)
-        card_layout.addWidget(self.history_strip)
+        card_layout.addWidget(self.history_scroll)
         card_layout.addWidget(self.section)
         card_layout.addWidget(self.content_stack, 1)
 
@@ -1285,12 +1390,7 @@ class ResultWindow(QWidget):
         # finished one being read; that is the whole point of running the next
         # passage while you read this one.
         reading = self._is_reading_result()
-        job, evicted = self._history.add(mode, prompt, label, source_text, image_path)
-        for gone in evicted:
-            page = self._pages.pop(gone.job_id, None)
-            if page is not None:
-                self.content_stack.removeWidget(page)
-                page.deleteLater()
+        job = self._history.add(mode, prompt, label, source_text, image_path)
         if not reading:
             self._history.activate(job.job_id)
         self._rebuild_history()
@@ -1356,11 +1456,23 @@ class ResultWindow(QWidget):
             if tab is None:
                 tab = HistoryTab(job.job_id)
                 tab.clicked.connect(lambda _=False, i=job.job_id: self._activate_job(i))
+                tab.close_requested.connect(self.close_job)
                 self._tabs[job.job_id] = tab
-                self.history_layout.addWidget(tab)
+                # Before the stretch, which must stay last.
+                self.history_layout.insertWidget(self.history_layout.count() - 1, tab)
             tab.render_job(job, job.job_id == active_id, palette)
-        # One translation needs no strip; it would be a label for itself.
-        self.history_strip.setVisible(len(jobs) > 1)
+        # The strip now shows from the first translation. It used to hide until
+        # there were two, but it carries the close crosses, and hiding it would
+        # leave a lone translation with no way to be closed except Ctrl+W.
+        self.history_scroll.setVisible(bool(jobs))
+        # Scroll the strip only when the active tab actually changed. Doing it
+        # on every rebuild would yank the strip back each time a background
+        # translation lands, while the reader is scrolling through the others.
+        if active_id != self._scrolled_to_id:
+            self._scrolled_to_id = active_id
+            active_tab = self._tabs.get(active_id) if active_id is not None else None
+            if active_tab is not None:
+                self.history_scroll.ensureWidgetVisible(active_tab)
 
     def _render_active(self) -> None:
         job = self._history.active
@@ -1467,6 +1579,16 @@ class ResultWindow(QWidget):
             )
 
     def eventFilter(self, watched: object, event: QEvent) -> bool:  # noqa: N802
+        if (
+            watched is self.history_scroll.viewport()
+            and event.type() == QEvent.Type.Wheel
+        ):
+            # The strip only scrolls sideways, and a wheel has no sideways on
+            # most mice, so the vertical turn is what has to drive it.
+            bar = self.history_scroll.horizontalScrollBar()
+            delta = event.angleDelta().y() or event.angleDelta().x()
+            bar.setValue(bar.value() - delta)
+            return True
         if event.type() in (QEvent.Type.Enter, QEvent.Type.Leave):
             self._schedule_pair_hover_sync()
         elif event.type() == QEvent.Type.MouseButtonPress:
@@ -1503,6 +1625,31 @@ class ResultWindow(QWidget):
             widget.style().unpolish(widget)
             widget.style().polish(widget)
             widget.update()
+
+    def close_job(self, job_id: int) -> None:
+        """Forget one translation, by its cross or by Ctrl+W.
+
+        A running one may go too: its result is discarded when it arrives, the
+        same way a result for an id the history never heard of is discarded.
+        """
+        if self._history.close(job_id) is None:
+            return
+        page = self._pages.pop(job_id, None)
+        if page is not None:
+            if self._active_page is page:
+                self._active_page = None
+            self.content_stack.removeWidget(page)
+            page.deleteLater()
+        self._rebuild_history()
+        if self._history.active is None:
+            self.show_welcome()
+        else:
+            self._render_active()
+
+    def close_active_job(self) -> None:
+        job = self._history.active
+        if job is not None:
+            self.close_job(job.job_id)
 
     def set_hotkeys(self, text_hotkey: str, screenshot_hotkey: str) -> None:
         """Keep every place that names a shortcut in step with the real pair."""
@@ -1676,5 +1823,13 @@ class ResultWindow(QWidget):
     def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802
         if event.key() == Qt.Key.Key_Escape:
             self.hide()
+            return
+        if (
+            event.key() == Qt.Key.Key_W
+            and event.modifiers() == Qt.KeyboardModifier.ControlModifier
+        ):
+            # Only while this window has focus, so it is not a global hotkey
+            # and cannot collide with Ctrl+W in whatever else is running.
+            self.close_active_job()
             return
         super().keyPressEvent(event)

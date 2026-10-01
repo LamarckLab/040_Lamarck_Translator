@@ -7,17 +7,14 @@ from pathlib import Path
 from .translation_pairs import TranslationPair
 
 
-# How many translations stay reachable. The window keeps one page of cards per
-# job so marks and scroll position survive a switch, so this also caps how much
-# is held in memory. Nothing is written to disk: a translation lives only as
-# long as the window does.
-MAX_HISTORY = 5
+# Nothing is dropped automatically: translations accumulate until they are
+# closed by hand. One costs roughly 1.1 MB of widgets, measured at ten sentence
+# pairs, so a hundred of them add about 110 MB. Still nothing reaches the disk;
+# closing the window forgets all of them.
 
 # How many translations may be in flight at once. Each one is a separate codex
-# process, so this is not free; it matches MAX_HISTORY so that a burst of five
-# all fit. A running job can still be pushed out, but only when it is the
-# oldest and every newer one has already finished; its result is then dropped,
-# which complete() handles by ignoring a job id the history no longer holds.
+# process, which is the real cost, and five is enough to keep reading while the
+# next few arrive.
 MAX_IN_FLIGHT = 5
 
 SELECTION = "selection"
@@ -76,10 +73,9 @@ class TranslationJob:
 
 
 class History:
-    """The last MAX_HISTORY translations, newest last, with one of them active."""
+    """Every translation still open, newest last, with one of them active."""
 
-    def __init__(self, limit: int = MAX_HISTORY) -> None:
-        self._limit = limit
+    def __init__(self) -> None:
         self._jobs: list[TranslationJob] = []
         self._active_id: int | None = None
         self._next_id = 1
@@ -98,8 +94,8 @@ class History:
         label: str,
         source_text: str | None = None,
         image_path: Path | None = None,
-    ) -> tuple[TranslationJob, list[TranslationJob]]:
-        """Append a job, returning it along with any jobs pushed out."""
+    ) -> TranslationJob:
+        """Append a job. Nothing is pushed out; only close() removes one."""
         job = TranslationJob(
             job_id=self._next_id,
             mode=mode,
@@ -110,13 +106,27 @@ class History:
         )
         self._next_id += 1
         self._jobs.append(job)
+        return job
 
-        evicted: list[TranslationJob] = []
-        while len(self._jobs) > self._limit:
-            evicted.append(self._jobs.pop(0))
-        if self._active_id is not None and self.get(self._active_id) is None:
-            self._active_id = None
-        return job, evicted
+    def close(self, job_id: int) -> TranslationJob | None:
+        """Forget one translation, returning it, or None if it was not held.
+
+        When the active one goes, the tab to its right takes over, or the one
+        to its left when it was last. Closing a job that is still running is
+        allowed: complete() later ignores an id the history no longer holds.
+        """
+        for index, job in enumerate(self._jobs):
+            if job.job_id != job_id:
+                continue
+            self._jobs.pop(index)
+            if self._active_id == job_id:
+                self._active_id = None
+                if self._jobs:
+                    neighbour = self._jobs[min(index, len(self._jobs) - 1)]
+                    self._active_id = neighbour.job_id
+                    neighbour.seen = True
+            return job
+        return None
 
     @property
     def running(self) -> list[TranslationJob]:

@@ -1,7 +1,8 @@
-from PySide6.QtCore import QEvent, QPoint, Qt
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+from PySide6.QtGui import QEnterEvent, QKeyEvent
 from PySide6.QtWidgets import QApplication
 
-from lamarck_translator.history import MAX_HISTORY, SELECTION
+from lamarck_translator.history import SELECTION
 from lamarck_translator.result_window import (
     HTBOTTOM,
     HTBOTTOMLEFT,
@@ -12,8 +13,10 @@ from lamarck_translator.result_window import (
     HTTOP,
     HTTOPLEFT,
     HTTOPRIGHT,
+    CLOSE_ICON_INSET,
     HistoryTab,
     ResultWindow,
+    STATUS_ICON_X,
     TranslationPairCard,
     THEMES,
     format_backend_info,
@@ -546,30 +549,98 @@ def test_a_new_translation_shows_at_once_when_nothing_is_being_read() -> None:
     app.processEvents()
 
     assert window.active_job().job_id == job.job_id
-    assert window.history_strip.isVisible() is False, "one translation needs no strip"
+    assert window.history_scroll.isVisible(), "the strip carries the close cross"
     window.close()
 
 
-def test_history_keeps_five_and_evicts_the_oldest() -> None:
-    from lamarck_translator.history import MAX_HISTORY
-
+def test_translations_accumulate_until_they_are_closed() -> None:
+    # Nothing is dropped behind the reader's back: twelve translations means
+    # twelve tabs, and the first is still there.
     app = QApplication.instance() or QApplication([])
     window = ResultWindow()
     window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
 
     jobs = []
-    for i in range(MAX_HISTORY + 2):
+    for i in range(12):
         job = _run(window, f"Sentence {i}.", _reply(f"Sentence {i}."))
         window._activate_job(job.job_id)        # read it, so the next one queues
         jobs.append(job)
     app.processEvents()
 
     kept = [j.job_id for j in window._history.jobs]
-    assert len(kept) == MAX_HISTORY
-    assert jobs[0].job_id not in kept and jobs[1].job_id not in kept
-    assert jobs[-1].job_id in kept
-    assert len(window._tabs) == MAX_HISTORY, "evicted tabs are removed too"
-    assert jobs[0].job_id not in window._pages, "and so are their pages"
+    assert len(kept) == 12
+    assert jobs[0].job_id in kept, "the oldest is kept, not evicted"
+    assert len(window._tabs) == 12
+    assert jobs[0].job_id in window._pages
+    window.close()
+
+
+def test_closing_a_tab_hands_over_to_its_neighbour() -> None:
+    app = QApplication.instance() or QApplication([])
+    window = ResultWindow()
+    window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+
+    first = _run(window, "One.", _reply("One."))
+    second = _run(window, "Two.", _reply("Two."))
+    third = _run(window, "Three.", _reply("Three."))
+    window._activate_job(second.job_id)
+    app.processEvents()
+
+    window.close_job(second.job_id)
+    app.processEvents()
+
+    # The one to its right takes over, and its page goes with it.
+    assert window.active_job().job_id == third.job_id
+    assert second.job_id not in window._tabs
+    assert second.job_id not in window._pages
+    assert [j.job_id for j in window._history.jobs] == [first.job_id, third.job_id]
+
+    # Closing the last one falls back to its left neighbour.
+    window.close_job(third.job_id)
+    app.processEvents()
+    assert window.active_job().job_id == first.job_id
+    window.close()
+
+
+def test_closing_the_only_translation_returns_to_the_welcome_text() -> None:
+    app = QApplication.instance() or QApplication([])
+    window = ResultWindow()
+    window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+
+    only = _run(window, "One.", _reply("One."))
+    app.processEvents()
+
+    window.close_job(only.job_id)
+    app.processEvents()
+
+    assert window.active_job() is None
+    assert window.content_stack.currentWidget() is window.message_output
+    assert "Select English text" in window.message_output.toPlainText()
+    assert window.history_scroll.isVisible() is False
+    window.close()
+
+
+def test_ctrl_w_closes_the_translation_being_read() -> None:
+    app = QApplication.instance() or QApplication([])
+    window = ResultWindow()
+    window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+
+    first = _run(window, "One.", _reply("One."))
+    second = _run(window, "Two.", _reply("Two."))
+    window._activate_job(second.job_id)
+    app.processEvents()
+
+    window.keyPressEvent(
+        QKeyEvent(
+            QEvent.Type.KeyPress,
+            Qt.Key.Key_W,
+            Qt.KeyboardModifier.ControlModifier,
+        )
+    )
+    app.processEvents()
+
+    assert [j.job_id for j in window._history.jobs] == [first.job_id]
+    assert window.active_job().job_id == first.job_id
     window.close()
 
 
@@ -648,30 +719,130 @@ def test_changing_a_shortcut_does_not_discard_a_shown_translation() -> None:
     assert window.content_stack.currentWidget() is not window.message_output
 
 
-def test_a_late_result_for_an_evicted_job_is_dropped_quietly() -> None:
-    # The oldest job can still be running when newer ones push it out of the
-    # history: five finished translations arrive while the first is slow.
+def test_a_late_result_for_a_closed_job_is_dropped_quietly() -> None:
+    # A translation may be closed while it is still running. Its result turns
+    # up afterwards and must not crash, nor bring the tab back.
     app = QApplication.instance() or QApplication([])
     window = ResultWindow()
-    slow = window.add_job(SELECTION, "prompt", "Translating…", "Slow.")
-    for index in range(MAX_HISTORY):
-        job = window.add_job(SELECTION, "prompt", "Translating…", f"Text {index}.")
-        window.complete_job(
-            job.job_id,
-            f'{{"pairs":[{{"source":"Text {index}.","translation":"文{index}。"}}]}}',
-        )
+    window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+
+    keep = _run(window, "Kept.", _reply("Kept."))
+    running = window.add_job(SELECTION, "prompt", "Translating…", "Slow.")
     app.processEvents()
-    app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    assert window.running_jobs() == 1
 
-    # The evicted tab is really gone, not just unparented.
-    assert len(window.findChildren(HistoryTab)) == MAX_HISTORY
-    assert window.running_jobs() == 0, "the evicted job no longer counts as running"
+    window.close_job(running.job_id)
+    app.processEvents()
+    assert window.running_jobs() == 0, "a closed job is no longer in flight"
 
-    # Its result lands after the eviction. Nothing may crash, and no sixth tab
-    # may reappear for a translation the window has already forgotten.
     window.complete_job(
-        slow.job_id, '{"pairs":[{"source":"Slow.","translation":"慢。"}]}'
+        running.job_id, '{"pairs":[{"source":"Slow.","translation":"慢。"}]}'
     )
     app.processEvents()
     app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-    assert len(window.findChildren(HistoryTab)) == MAX_HISTORY
+
+    assert [j.job_id for j in window._history.jobs] == [keep.job_id]
+    assert len(window.findChildren(HistoryTab)) == 1
+    window.close()
+
+
+def test_the_close_cross_only_appears_on_the_active_tab_and_under_the_pointer() -> None:
+    app = QApplication.instance() or QApplication([])
+    window = ResultWindow()
+    window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+    first = _run(window, "One.", _reply("One."))
+    _run(window, "Two.", _reply("Two."))
+    window._activate_job(first.job_id)
+    app.processEvents()
+
+    active_tab = window._tabs[first.job_id]
+    other_tab = next(t for i, t in window._tabs.items() if i != first.job_id)
+
+    assert active_tab.shows_close(), "the one being read can always be shut"
+    assert not other_tab.shows_close(), "a quiet tab stays clean"
+
+    spot = QPointF(other_tab.width() / 2, other_tab.height() / 2)
+    other_tab.enterEvent(QEnterEvent(spot, spot, spot))
+    assert other_tab.shows_close(), "hovering reveals it"
+    other_tab.leaveEvent(QEvent(QEvent.Type.Leave))
+    assert not other_tab.shows_close()
+    window.close()
+
+
+def test_only_a_click_on_the_cross_closes_rather_than_switches() -> None:
+    app = QApplication.instance() or QApplication([])
+    window = ResultWindow()
+    window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+    first = _run(window, "One.", _reply("One."))
+    _run(window, "Two.", _reply("Two."))
+    window._activate_job(first.job_id)
+    app.processEvents()
+
+    tab = window._tabs[first.job_id]
+    centre_of_cross = QPoint(tab.width() - CLOSE_ICON_INSET, tab.height() // 2)
+
+    assert tab.hits_close(centre_of_cross)
+    assert not tab.hits_close(QPoint(STATUS_ICON_X, tab.height() // 2)), (
+        "the status mark is not a close button"
+    )
+    assert not tab.hits_close(QPoint(tab.width() // 2, tab.height() // 2)), (
+        "nor is the middle of the tab, where the time sits"
+    )
+
+    # And a tab showing no cross cannot be closed by clicking where it would be.
+    other = next(t for i, t in window._tabs.items() if i != first.job_id)
+    assert not other.shows_close()
+    assert not other.hits_close(QPoint(other.width() - CLOSE_ICON_INSET, 13))
+    window.close()
+
+
+def test_the_strip_scrolls_instead_of_overlapping_its_tabs() -> None:
+    app = QApplication.instance() or QApplication([])
+    window = ResultWindow()
+    window.resize(760, 550)
+    window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+    window.show()
+    for i in range(12):
+        _run(window, f"Sentence {i}.", _reply(f"Sentence {i}."))
+    app.processEvents()
+    window.history_strip.layout().activate()
+    app.processEvents()
+
+    tabs = window.findChildren(HistoryTab)
+    assert len(tabs) == 12
+    # Each tab starts clear of the one before it. Sharing the width out instead
+    # used to step them 68px apart while they were 126px wide, so every tab
+    # covered the right of its neighbour, close cross included.
+    gap = window.history_layout.spacing()
+    spans = sorted((t.x(), t.x() + t.width()) for t in tabs)
+    for (_, end), (start, _) in zip(spans, spans[1:]):
+        assert start == end + gap, (
+            "tabs must sit one after another: overlapping hides the close cross, "
+            "and spreading them out makes the strip lie about how many there are"
+        )
+
+    assert window.history_strip.sizeHint().width() > window.history_scroll.width()
+    assert window.history_scroll.horizontalScrollBar().maximum() > 0, "so it scrolls"
+    window.close()
+
+
+def test_a_few_tabs_stay_packed_at_the_left_instead_of_spreading_out() -> None:
+    # With room to spare the layout would share it out between the tabs, so
+    # three translations would sit far apart and read as a half-empty strip.
+    app = QApplication.instance() or QApplication([])
+    window = ResultWindow()
+    window.resize(760, 550)
+    window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+    window.show()
+    for i in range(3):
+        _run(window, f"Sentence {i}.", _reply(f"Sentence {i}."))
+    app.processEvents()
+    window.history_strip.layout().activate()
+    app.processEvents()
+
+    tabs = sorted(window.findChildren(HistoryTab), key=lambda t: t.x())
+    gap = window.history_layout.spacing()
+    assert tabs[0].x() == 0, "the first tab starts at the left edge"
+    for before, after in zip(tabs, tabs[1:]):
+        assert after.x() == before.x() + before.width() + gap
+    window.close()

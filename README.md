@@ -55,8 +55,8 @@ Three parts carry most of the weight:
 | [hotkeys.py](./src/lamarck_translator/hotkeys.py)                     | Global hotkeys via `RegisterHotKey` and `WM_HOTKEY`                     |
 | [config.py](./src/lamarck_translator/config.py)                       | Configuration file loading and saving                                   |
 | [worker.py](./src/lamarck_translator/worker.py)                       | Background translation task, temporary screenshot cleanup               |
-| [history.py](./src/lamarck_translator/history.py)                     | The last five translations, their state, and the in-flight cap          |
-| [tests/](./tests/)                                                    | 78 pytest tests                                                         |
+| [history.py](./src/lamarck_translator/history.py)                     | The open translations, their state, and the in-flight cap               |
+| [tests/](./tests/)                                                    | 85 pytest tests                                                         |
 | [build.ps1](./build.ps1)                                              | PyInstaller packaging script                                            |
 
 ---
@@ -100,7 +100,7 @@ Run `codex login` once before first use. Codex CLI accepts either a ChatGPT logi
 
 **While you read**
 
-Sending a translation never takes the screen away from a finished one you are reading. It opens a tab above the text and translates behind it, and marks that tab with a dot when the result lands, so you can finish the passage you are on first. Up to five translations run at once, and the last five stay reachable: click a tab to go back to one, with its green read-marks and scroll position where you left them.
+Sending a translation never takes the screen away from a finished one you are reading. It opens a tab above the text and translates behind it, and marks that tab with a dot when the result lands, so you can finish the passage you are on first. Up to five run at once. Nothing is dropped to make room: translations stay in the strip until you close them, each keeping its green read-marks and scroll position. Close one with the cross on its tab, which appears on hover and on the tab being read, or with `Ctrl+W`. When the tabs outgrow the strip it scrolls sideways, and the wheel moves it.
 
 The sun and moon button in the title bar switches between the light and dark themes. By default the window follows the Windows setting and keeps following it; pressing the button pins a theme instead, and setting `theme` back to `system` in the configuration file restores the following behaviour.
 

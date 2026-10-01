@@ -55,8 +55,8 @@ Alt+S   框选截图  ->  按 DPI 换算裁 PNG  ->  codex exec --image  ->  句
 | [hotkeys.py](../src/lamarck_translator/hotkeys.py)                       | 用 `RegisterHotKey` + `WM_HOTKEY` 注册全局热键          |
 | [config.py](../src/lamarck_translator/config.py)                         | 配置文件的读取与写入                                    |
 | [worker.py](../src/lamarck_translator/worker.py)                         | 后台翻译任务、临时截图清理                              |
-| [history.py](../src/lamarck_translator/history.py)                       | 最近五条翻译、各自状态、并行上限                        |
-| [tests/](../tests/)                                                      | 78 个 pytest 测试                                       |
+| [history.py](../src/lamarck_translator/history.py)                       | 打开着的翻译、各自状态、并行上限                        |
+| [tests/](../tests/)                                                      | 85 个 pytest 测试                                       |
 | [build.ps1](../build.ps1)                                                | PyInstaller 打包脚本                                    |
 
 ---
@@ -100,7 +100,7 @@ python -m lamarck_translator
 
 **边读边翻**
 
-发起一次翻译，不会把你正在读的那条从屏幕上换走。它会在正文上方开一个标签、在后台翻译，结果到了就在标签上点一个圆点，让你先把手头这段读完。最多五条同时翻译，最近五条都留着：点标签就能切回去，绿色已读标记和滚动位置都还在你离开时的地方。
+发起一次翻译，不会把你正在读的那条从屏幕上换走。它会在正文上方开一个标签、在后台翻译，结果到了就在标签上点一个圆点，让你先把手头这段读完。最多五条同时翻译。不会为了腾位置丢掉任何一条：翻译一直留在标签条里直到你关掉它，各自的绿色已读标记和滚动位置都保持原样。关闭用标签上的小叉（鼠标悬停时、以及正在读的那个标签上会出现），或者按 `Ctrl+W`。标签多到放不下时标签条横向滚动，滚轮可以拨。
 
 标题栏的太阳 / 月亮按钮切换浅色与深色主题。默认跟随 Windows 的设置并持续跟随；按了按钮就固定为某一种，把配置文件里的 `theme` 改回 `system` 可以恢复跟随。
 
