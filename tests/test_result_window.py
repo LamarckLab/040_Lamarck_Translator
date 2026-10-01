@@ -1,7 +1,7 @@
 from PySide6.QtCore import QEvent, QPoint, Qt
 from PySide6.QtWidgets import QApplication
 
-from lamarck_translator.history import SELECTION
+from lamarck_translator.history import MAX_HISTORY, SELECTION
 from lamarck_translator.result_window import (
     HTBOTTOM,
     HTBOTTOMLEFT,
@@ -12,6 +12,7 @@ from lamarck_translator.result_window import (
     HTTOP,
     HTTOPLEFT,
     HTTOPRIGHT,
+    HistoryTab,
     ResultWindow,
     TranslationPairCard,
     THEMES,
@@ -645,3 +646,32 @@ def test_changing_a_shortcut_does_not_discard_a_shown_translation() -> None:
     # welcome text.
     assert "Ctrl+Alt+1" in window.shortcut_hint.text()
     assert window.content_stack.currentWidget() is not window.message_output
+
+
+def test_a_late_result_for_an_evicted_job_is_dropped_quietly() -> None:
+    # The oldest job can still be running when newer ones push it out of the
+    # history: five finished translations arrive while the first is slow.
+    app = QApplication.instance() or QApplication([])
+    window = ResultWindow()
+    slow = window.add_job(SELECTION, "prompt", "Translating…", "Slow.")
+    for index in range(MAX_HISTORY):
+        job = window.add_job(SELECTION, "prompt", "Translating…", f"Text {index}.")
+        window.complete_job(
+            job.job_id,
+            f'{{"pairs":[{{"source":"Text {index}.","translation":"文{index}。"}}]}}',
+        )
+    app.processEvents()
+    app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+    # The evicted tab is really gone, not just unparented.
+    assert len(window.findChildren(HistoryTab)) == MAX_HISTORY
+    assert window.running_jobs() == 0, "the evicted job no longer counts as running"
+
+    # Its result lands after the eviction. Nothing may crash, and no sixth tab
+    # may reappear for a translation the window has already forgotten.
+    window.complete_job(
+        slow.job_id, '{"pairs":[{"source":"Slow.","translation":"慢。"}]}'
+    )
+    app.processEvents()
+    app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    assert len(window.findChildren(HistoryTab)) == MAX_HISTORY

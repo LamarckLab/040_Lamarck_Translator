@@ -13,10 +13,12 @@ from .translation_pairs import TranslationPair
 # long as the window does.
 MAX_HISTORY = 5
 
-# How many translations may be in flight at once. Each one is a separate
-# codex process, and the history only holds MAX_HISTORY anyway, so there is
-# nothing to gain from letting them pile up without limit.
-MAX_IN_FLIGHT = 3
+# How many translations may be in flight at once. Each one is a separate codex
+# process, so this is not free; it matches MAX_HISTORY so that a burst of five
+# all fit. A running job can still be pushed out, but only when it is the
+# oldest and every newer one has already finished; its result is then dropped,
+# which complete() handles by ignoring a job id the history no longer holds.
+MAX_IN_FLIGHT = 5
 
 SELECTION = "selection"
 SCREENSHOT = "screenshot"
