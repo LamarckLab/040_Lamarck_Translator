@@ -3,6 +3,7 @@ from types import SimpleNamespace
 
 from PySide6.QtWidgets import QApplication
 
+import lamarck_translator.main as main
 from lamarck_translator.history import MAX_IN_FLIGHT, SCREENSHOT
 from lamarck_translator.main import TranslatorApp
 from lamarck_translator.worker import LoginStatusWorker
@@ -118,3 +119,73 @@ def test_the_screenshot_of_a_refused_job_is_deleted(tmp_path: Path) -> None:
     controller._start_worker(SCREENSHOT, "prompt", shot, "Reading image…", source_text=None)
 
     assert not shot.exists(), "nothing else will clean up the temp file"
+
+
+class FakeHotkeys:
+    """A HotkeyManager that refuses whatever another app is holding."""
+
+    def __init__(self, taken=()) -> None:
+        self.taken = set(taken)
+        self.registered: dict[int, str] = {}
+
+    def register(self, hotkey_id: int, value: str) -> None:
+        if value in self.taken:
+            raise RuntimeError(
+                f"Unable to register {value}. Another app may already be using "
+                "this shortcut."
+            )
+        self.registered[hotkey_id] = value
+
+    def unregister_all(self) -> None:
+        self.registered.clear()
+
+
+def _hotkey_controller(taken=()) -> TranslatorApp:
+    app = TranslatorApp.__new__(TranslatorApp)
+    app.hotkeys = FakeHotkeys(taken)
+    app.config = SimpleNamespace(text_hotkey="Alt+C", screenshot_hotkey="Alt+S")
+    app.saved = []
+    app.shown = []
+    app.menus = []
+    app.result_window = SimpleNamespace(set_hotkeys=lambda a, b: app.shown.append((a, b)))
+    app.tray = SimpleNamespace(setContextMenu=app.menus.append)
+    app._build_menu = lambda: "menu"
+    app._register_hotkeys(app.config.text_hotkey, app.config.screenshot_hotkey)
+    return app
+
+
+def test_a_new_pair_of_shortcuts_is_registered_saved_and_displayed(monkeypatch) -> None:
+    controller = _hotkey_controller()
+    monkeypatch.setattr(main, "save_config", controller.saved.append)
+
+    assert controller._apply_hotkeys("Ctrl+Alt+1", "Ctrl+Alt+2") is None
+
+    assert set(controller.hotkeys.registered.values()) == {"Ctrl+Alt+1", "Ctrl+Alt+2"}
+    assert controller.config.text_hotkey == "Ctrl+Alt+1"
+    assert len(controller.saved) == 1
+    assert controller.shown == [("Ctrl+Alt+1", "Ctrl+Alt+2")]
+    # the tray labels spell both shortcuts out, so the menu is rebuilt
+    assert controller.menus == ["menu"]
+
+
+def test_a_shortcut_another_app_owns_rolls_back_to_the_working_pair(monkeypatch) -> None:
+    controller = _hotkey_controller(taken={"Ctrl+Alt+K"})
+    monkeypatch.setattr(main, "save_config", controller.saved.append)
+
+    message = controller._apply_hotkeys("Ctrl+Alt+K", "Alt+S")
+
+    assert message is not None and "Ctrl+Alt+K" in message
+    assert controller.saved == []
+    assert controller.config.text_hotkey == "Alt+C"
+    # and above all, the app is not left with no shortcuts at all
+    assert set(controller.hotkeys.registered.values()) == {"Alt+C", "Alt+S"}
+
+
+def test_a_half_applied_pair_is_not_left_behind(monkeypatch) -> None:
+    # The first shortcut registers, the second is taken. Without a rollback the
+    # app would answer to one new shortcut and one old one.
+    controller = _hotkey_controller(taken={"Ctrl+Alt+2"})
+    monkeypatch.setattr(main, "save_config", controller.saved.append)
+
+    assert controller._apply_hotkeys("Ctrl+Alt+1", "Ctrl+Alt+2") is not None
+    assert set(controller.hotkeys.registered.values()) == {"Alt+C", "Alt+S"}

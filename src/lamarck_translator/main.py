@@ -3,7 +3,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QThreadPool, QTimer
+from PySide6.QtCore import QPoint, Qt, QThreadPool, QTimer
 from PySide6.QtGui import QAction, QColor, QFont, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
@@ -16,6 +16,7 @@ from .identity import load_codex_identity
 from .prompts import build_image_prompt, build_text_prompt
 from .result_window import ResultWindow
 from .screenshot import ScreenshotOverlay
+from .settings_dialog import SettingsDialog
 from .worker import LoginStatusWorker, TranslationWorker
 
 
@@ -45,6 +46,7 @@ class TranslatorApp:
         self.result_window.set_backend_info(config.model, config.reasoning_effort)
         self.result_window.set_pair_font_size(config.pair_font_size)
         self.result_window.set_theme(config.theme)
+        self.result_window.set_hotkeys(config.text_hotkey, config.screenshot_hotkey)
         self._refresh_account_identity()
         self.selection_reader = SelectionReader(
             wait_ms=config.clipboard_wait_ms,
@@ -67,22 +69,26 @@ class TranslatorApp:
         self.result_window.retry_requested.connect(self._retry)
         self.result_window.pair_font_size_changed.connect(self._remember_pair_font_size)
         self.result_window.theme_changed.connect(self._remember_theme)
+        self.result_window.settings_requested.connect(self._open_settings)
         self.hotkeys.activated.connect(self._on_hotkey)
         qt_app.installNativeEventFilter(self.hotkeys)
 
         self.tray = QSystemTrayIcon(app_icon, qt_app)
         self.tray.setToolTip("Lamarck Translator")
-        self.tray.setContextMenu(self._build_menu())
+        # Held, not just handed over: setContextMenu does not take ownership,
+        # and the menu is rebuilt whenever a shortcut changes.
+        self._menu = self._build_menu()
+        self.tray.setContextMenu(self._menu)
         self.tray.activated.connect(self._on_tray_activated)
         self.tray.show()
         qt_app.aboutToQuit.connect(self.hotkeys.unregister_all)
 
-        try:
-            self.hotkeys.register(TEXT_HOTKEY_ID, config.text_hotkey)
-            self.hotkeys.register(SCREENSHOT_HOTKEY_ID, config.screenshot_hotkey)
-        except Exception as exc:
-            self.hotkeys.unregister_all()
-            QTimer.singleShot(0, lambda message=str(exc): self._fatal(message))
+        failure = self._register_hotkeys(config.text_hotkey, config.screenshot_hotkey)
+        if failure is not None:
+            # Fatal only at startup: with no shortcuts registered there is no
+            # way to reach the app at all. Once it is running, the settings
+            # panel reports the same failure in place and rolls back instead.
+            QTimer.singleShot(0, lambda message=failure: self._fatal(message))
 
     def _tray_icon(self) -> QIcon:
         icon = QIcon(str(resource_path("assets/LamarckTranslator-icon.png")))
@@ -124,6 +130,61 @@ class TranslatorApp:
         menu.addSeparator()
         menu.addAction(quit_action)
         return menu
+
+    def _register_hotkeys(self, text_hotkey: str, screenshot_hotkey: str) -> str | None:
+        """Make this pair the live one, or report why it could not be done."""
+        self.hotkeys.unregister_all()
+        try:
+            self.hotkeys.register(TEXT_HOTKEY_ID, text_hotkey)
+            self.hotkeys.register(SCREENSHOT_HOTKEY_ID, screenshot_hotkey)
+        except Exception as exc:
+            self.hotkeys.unregister_all()
+            return str(exc)
+        return None
+
+    def _open_settings(self) -> None:
+        # Both shortcuts stay unregistered for as long as the panel is open, so
+        # pressing one to record it cannot also start a translation:
+        # RegisterHotKey is system-wide and ignores which window has focus.
+        self.hotkeys.unregister_all()
+        dialog = SettingsDialog(
+            self.config.text_hotkey,
+            self.config.screenshot_hotkey,
+            self.result_window.styleSheet(),
+            self._apply_hotkeys,
+            self.result_window,
+        )
+        dialog.adjustSize()
+        centre = self.result_window.geometry().center()
+        dialog.move(centre - QPoint(dialog.width() // 2, dialog.height() // 2))
+        dialog.exec()
+
+        # Saved or cancelled, the configured pair has to be live again.
+        failure = self._register_hotkeys(
+            self.config.text_hotkey, self.config.screenshot_hotkey
+        )
+        if failure is not None:
+            self.result_window.show_error(failure)
+
+    def _apply_hotkeys(self, text_hotkey: str, screenshot_hotkey: str) -> str | None:
+        """Called by the settings panel; None means the pair was accepted."""
+        failure = self._register_hotkeys(text_hotkey, screenshot_hotkey)
+        if failure is not None:
+            # Put the working pair back before reporting. A shortcut another
+            # app already owns must not leave this one with no shortcuts.
+            self._register_hotkeys(
+                self.config.text_hotkey, self.config.screenshot_hotkey
+            )
+            return failure
+
+        self.config.text_hotkey = text_hotkey
+        self.config.screenshot_hotkey = screenshot_hotkey
+        save_config(self.config)
+        self.result_window.set_hotkeys(text_hotkey, screenshot_hotkey)
+        # The tray menu spells both shortcuts out in its labels.
+        self._menu = self._build_menu()
+        self.tray.setContextMenu(self._menu)
+        return None
 
     def _on_hotkey(self, hotkey_id: int) -> None:
         if hotkey_id == TEXT_HOTKEY_ID:

@@ -610,3 +610,38 @@ def test_a_screenshot_job_cannot_be_retried() -> None:
     assert window.retry_button.isEnabled() is False
     assert window._tabs[job.job_id].toolTip().endswith("Screenshot translation")
     window.close()
+
+
+def test_changing_a_shortcut_updates_every_place_that_names_it() -> None:
+    QApplication.instance() or QApplication([])
+    window = ResultWindow()
+    window.show_welcome()
+
+    assert "Alt+C" in window.shortcut_hint.text()
+    assert "Alt+C" in window.message_output.toPlainText()
+
+    window.set_hotkeys("Ctrl+Alt+1", "Ctrl+Alt+2")
+
+    hint = window.shortcut_hint.text()
+    assert "Ctrl+Alt+1" in hint and "Ctrl+Alt+2" in hint
+    assert "Alt+C" not in hint and "Alt+S" not in hint
+    # The welcome text names both shortcuts and stays on screen until the
+    # first translation lands, so it has to be redrawn too.
+    welcome = window.message_output.toPlainText()
+    assert "Ctrl+Alt+1" in welcome and "Ctrl+Alt+2" in welcome
+    assert "Alt+C" not in welcome
+
+
+def test_changing_a_shortcut_does_not_discard_a_shown_translation() -> None:
+    app = QApplication.instance() or QApplication([])
+    window = ResultWindow()
+    response = '{"pairs":[{"source":"A sentence.","translation":"一句话。"}]}'
+    show_pairs(window, "A sentence.", response)
+    app.processEvents()
+
+    window.set_hotkeys("Ctrl+Alt+1", "Ctrl+Alt+2")
+
+    # The hint updates, but the translation being read is not replaced by the
+    # welcome text.
+    assert "Ctrl+Alt+1" in window.shortcut_hint.text()
+    assert window.content_stack.currentWidget() is not window.message_output

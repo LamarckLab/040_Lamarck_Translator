@@ -50,12 +50,13 @@ Three parts carry most of the weight:
 | [prompts.py](./src/lamarck_translator/prompts.py)                     | Prompt construction for text and image input                            |
 | [translation_pairs.py](./src/lamarck_translator/translation_pairs.py) | Parsing the structured response into sentence pairs                     |
 | [result_window.py](./src/lamarck_translator/result_window.py)         | Frameless result window, bilingual sentence cards, paired hover         |
+| [settings_dialog.py](./src/lamarck_translator/settings_dialog.py)     | The settings panel and its shortcut recorder                            |
 | [identity.py](./src/lamarck_translator/identity.py)                   | Signed-in Codex account, read from the local `auth.json` ID token       |
 | [hotkeys.py](./src/lamarck_translator/hotkeys.py)                     | Global hotkeys via `RegisterHotKey` and `WM_HOTKEY`                     |
 | [config.py](./src/lamarck_translator/config.py)                       | Configuration file loading and saving                                   |
 | [worker.py](./src/lamarck_translator/worker.py)                       | Background translation task, temporary screenshot cleanup               |
 | [history.py](./src/lamarck_translator/history.py)                     | The last five translations, their state, and the in-flight cap          |
-| [tests/](./tests/)                                                    | 59 pytest tests                                                         |
+| [tests/](./tests/)                                                    | 77 pytest tests                                                         |
 | [build.ps1](./build.ps1)                                              | PyInstaller packaging script                                            |
 
 ---

@@ -22,6 +22,7 @@ from PySide6.QtGui import (
     QPalette,
     QPen,
     QTextOption,
+    QTransform,
 )
 from PySide6.QtWidgets import (
     QFrame,
@@ -272,6 +273,7 @@ QLabel#windowTitleLabel {
     font-weight: 600;
 }
 QPushButton#windowCloseButton,
+QPushButton#windowSettingsButton,
 QPushButton#windowThemeButton,
 QPushButton#windowMinimizeButton,
 QPushButton#windowMaximizeButton {
@@ -288,12 +290,12 @@ QPushButton#windowMaximizeButton {
     font-size: 17px;
     font-weight: 400;
 }
-QPushButton#windowThemeButton:hover,
+QPushButton#windowSettingsButton:hover, QPushButton#windowThemeButton:hover,
 QPushButton#windowMinimizeButton:hover, QPushButton#windowMaximizeButton:hover {
     background: $subtle_hover;
     color: $text_strong;
 }
-QPushButton#windowThemeButton:pressed,
+QPushButton#windowSettingsButton:pressed, QPushButton#windowThemeButton:pressed,
 QPushButton#windowMinimizeButton:pressed, QPushButton#windowMaximizeButton:pressed {
     background: $pressed_fill;
     color: $text;
@@ -524,6 +526,50 @@ QLabel#shortcutHint {
     color: $hint_fg;
     font-size: 11px;
 }
+QWidget#settingsDialog {
+    background: $bg;
+    border: 1px solid $window_border;
+    border-radius: 12px;
+}
+QLabel#settingsTitle {
+    color: $title_fg;
+    font-size: 15px;
+    font-weight: 700;
+}
+QLabel#settingsFieldLabel {
+    color: $section_fg;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.6px;
+}
+QPushButton#hotkeyField {
+    min-height: 38px;
+    padding: 0 13px;
+    text-align: left;
+    border-radius: 8px;
+    border: 1px solid $card_border;
+    background: $card;
+    color: $text_strong;
+    font-size: 13px;
+    font-weight: 600;
+}
+QPushButton#hotkeyField:hover {
+    border-color: $btn_hover_border;
+}
+QPushButton#hotkeyField[capturing="true"] {
+    border: 1px solid $accent;
+    background: $selection_bg;
+    color: $muted;
+    font-weight: 500;
+}
+QLabel#settingsError {
+    color: $pill_err_fg;
+    font-size: 12px;
+}
+QLabel#settingsHint {
+    color: $hint_fg;
+    font-size: 11px;
+}
 """)
 
 
@@ -550,6 +596,7 @@ class CloseButton(QPushButton):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("windowCloseButton")
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setToolTip("Close")
         self.setAccessibleName("Close window")
 
@@ -575,6 +622,7 @@ class MinimizeButton(QPushButton):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("windowMinimizeButton")
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setToolTip("Minimize")
         self.setAccessibleName("Minimize window")
 
@@ -596,6 +644,7 @@ class MaximizeRestoreButton(QPushButton):
         super().__init__(parent)
         self._window = window
         self.setObjectName("windowMaximizeButton")
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.clicked.connect(self.toggle_window_state)
         self.sync_state()
 
@@ -639,12 +688,49 @@ class MaximizeRestoreButton(QPushButton):
             )
 
 
+class SettingsButton(QPushButton):
+    """Opens the settings panel. Drawn, like the other title-bar buttons."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("windowSettingsButton")
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setToolTip("Settings")
+        self.setAccessibleName("Settings")
+
+    def paintEvent(self, event: QEvent) -> None:  # noqa: N802
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        centre = QPointF(self.width() / 2, self.height() / 2)
+
+        # A gear: a hub, eight teeth around it, and a hole punched out.
+        gear = QPainterPath()
+        gear.addEllipse(centre, 4.9, 4.9)
+        for index in range(8):
+            tooth = QPainterPath()
+            tooth.addRoundedRect(QRectF(-1.5, -7.3, 3.0, 4.0), 0.9, 0.9)
+            placement = (
+                QTransform()
+                .translate(centre.x(), centre.y())
+                .rotate(index * 45)
+            )
+            gear = gear.united(placement.map(tooth))
+
+        hole = QPainterPath()
+        hole.addEllipse(centre, 2.0, 2.0)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(self.palette().color(QPalette.ColorRole.ButtonText))
+        painter.drawPath(gear.subtracted(hole))
+
+
 class ThemeButton(QPushButton):
     """Shows the theme it switches TO: a moon in light, a sun in dark."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("windowThemeButton")
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self._dark = False
         self.sync_state()
 
@@ -708,6 +794,8 @@ class WindowTitleBar(QFrame):
         title = QLabel("Lamarck Translator")
         title.setObjectName("windowTitleLabel")
 
+        self.settings_button = SettingsButton()
+        self.settings_button.clicked.connect(window.settings_requested)
         self.theme_button = ThemeButton()
         self.theme_button.clicked.connect(window.toggle_theme)
         self.minimize_button = MinimizeButton()
@@ -720,6 +808,7 @@ class WindowTitleBar(QFrame):
         layout.addWidget(self.icon_label)
         layout.addWidget(title)
         layout.addStretch(1)
+        layout.addWidget(self.settings_button, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addWidget(self.theme_button, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addWidget(self.minimize_button, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addWidget(self.maximize_button, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -956,6 +1045,7 @@ class ResultWindow(QWidget):
     retry_requested = Signal()
     pair_font_size_changed = Signal(int)
     theme_changed = Signal(str)
+    settings_requested = Signal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -980,6 +1070,10 @@ class ResultWindow(QWidget):
         self._pages: dict[int, PairsPage] = {}
         self._tabs: dict[int, HistoryTab] = {}
         self._active_page: PairsPage | None = None
+        # Placeholders until main.py reports the configured pair; they are the
+        # same defaults config.py ships, so the window never shows a blank.
+        self._text_hotkey = "Alt+C"
+        self._screenshot_hotkey = "Alt+S"
         self._build_ui()
         self.title_bar.theme_button.set_dark(self._painted_theme == "dark")
         self._set_status("Ready", "ready")
@@ -1089,8 +1183,10 @@ class ResultWindow(QWidget):
 
         footer = QHBoxLayout()
         footer.setSpacing(8)
-        hint = QLabel("Alt+C  Translate    ·    Alt+S  Screenshot    ·    Esc  Close")
+        hint = QLabel()
         hint.setObjectName("shortcutHint")
+        self.shortcut_hint = hint
+        self._refresh_shortcut_hint()
 
         self.copy_button = QPushButton("Copy translation")
         self.copy_button.setProperty("variant", "primary")
@@ -1408,13 +1504,30 @@ class ResultWindow(QWidget):
             widget.style().polish(widget)
             widget.update()
 
+    def set_hotkeys(self, text_hotkey: str, screenshot_hotkey: str) -> None:
+        """Keep every place that names a shortcut in step with the real pair."""
+        self._text_hotkey = text_hotkey
+        self._screenshot_hotkey = screenshot_hotkey
+        self._refresh_shortcut_hint()
+        if not len(self._history):
+            # The welcome text names both shortcuts, and it is on screen until
+            # the first translation arrives, so it has to be redrawn here.
+            self.show_welcome()
+
+    def _refresh_shortcut_hint(self) -> None:
+        self.shortcut_hint.setText(
+            f"{self._text_hotkey}  Translate    ·    "
+            f"{self._screenshot_hotkey}  Screenshot    ·    Esc  Close"
+        )
+
     def show_welcome(self) -> None:
         """Opened on launch, so double-clicking the exe shows something."""
         self._set_status("Ready", "ready")
         self.section.setText("Ready")
         self.message_output.setPlainText(
-            "Select English text anywhere and press Alt+C.\n"
-            "Press Alt+S to drag a box over a scanned page or a figure.\n\n"
+            f"Select English text anywhere and press {self._text_hotkey}.\n"
+            f"Press {self._screenshot_hotkey} to drag a box over a scanned page "
+            "or a figure.\n\n"
             "This window steps aside on its own: click any other app and it "
             "drops behind, and the next translation brings it back."
         )

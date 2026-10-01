@@ -50,12 +50,13 @@ Alt+S   框选截图  ->  按 DPI 换算裁 PNG  ->  codex exec --image  ->  句
 | [prompts.py](../src/lamarck_translator/prompts.py)                       | 文字 / 图片两种输入的提示词构造                         |
 | [translation_pairs.py](../src/lamarck_translator/translation_pairs.py)   | 把结构化响应解析成句对                                  |
 | [result_window.py](../src/lamarck_translator/result_window.py)           | 无边框结果窗口、双语句对卡片、悬停联动高亮              |
+| [settings_dialog.py](../src/lamarck_translator/settings_dialog.py)       | 设置面板与快捷键录制控件                                |
 | [identity.py](../src/lamarck_translator/identity.py)                     | 从本机 `auth.json` 的 ID Token 读当前登录的 Codex 账号  |
 | [hotkeys.py](../src/lamarck_translator/hotkeys.py)                       | 用 `RegisterHotKey` + `WM_HOTKEY` 注册全局热键          |
 | [config.py](../src/lamarck_translator/config.py)                         | 配置文件的读取与写入                                    |
 | [worker.py](../src/lamarck_translator/worker.py)                         | 后台翻译任务、临时截图清理                              |
 | [history.py](../src/lamarck_translator/history.py)                       | 最近五条翻译、各自状态、并行上限                        |
-| [tests/](../tests/)                                                      | 59 个 pytest 测试                                       |
+| [tests/](../tests/)                                                      | 77 个 pytest 测试                                       |
 | [build.ps1](../build.ps1)                                                | PyInstaller 打包脚本                                    |
 
 ---
