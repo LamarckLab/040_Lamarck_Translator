@@ -1,3 +1,6 @@
+import sys
+
+import pytest
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
 from PySide6.QtGui import QEnterEvent, QKeyEvent
 from PySide6.QtWidgets import QApplication
@@ -14,9 +17,14 @@ from lamarck_translator.result_window import (
     HTTOPLEFT,
     HTTOPRIGHT,
     CLOSE_ICON_INSET,
+    GWL_STYLE,
     HistoryTab,
     ResultWindow,
     STATUS_ICON_X,
+    WS_CAPTION,
+    WS_MAXIMIZEBOX,
+    WS_MINIMIZEBOX,
+    WS_THICKFRAME,
     TranslationPairCard,
     THEMES,
     format_backend_info,
@@ -845,4 +853,59 @@ def test_a_few_tabs_stay_packed_at_the_left_instead_of_spreading_out() -> None:
     assert tabs[0].x() == 0, "the first tab starts at the left edge"
     for before, after in zip(tabs, tabs[1:]):
         assert after.x() == before.x() + before.width() + gap
+    window.close()
+
+
+def test_the_window_carries_the_styles_windows_snapping_requires() -> None:
+    # Win+Arrow, drag-to-edge and the taskbar all go by the native style bits,
+    # not by how the window is painted. A bare frameless Qt window is a plain
+    # WS_POPUP, which the shell refuses to snap.
+    if sys.platform != "win32":
+        pytest.skip("window styles are a Windows concern")
+    import ctypes
+
+    app = QApplication.instance() or QApplication([])
+    if app.platformName() == "offscreen":
+        pytest.skip("no native window exists to carry the styles")
+    window = ResultWindow()
+    window.show()
+    app.processEvents()
+
+    user32 = ctypes.windll.user32
+    user32.GetWindowLongW.restype = ctypes.c_long
+    style = user32.GetWindowLongW(int(window.winId()), GWL_STYLE) & 0xFFFFFFFF
+
+    for name, bit in (
+        ("WS_THICKFRAME", WS_THICKFRAME),
+        ("WS_CAPTION", WS_CAPTION),
+        ("WS_MAXIMIZEBOX", WS_MAXIMIZEBOX),
+        ("WS_MINIMIZEBOX", WS_MINIMIZEBOX),
+    ):
+        assert style & bit == bit, f"{name} missing: the shell will not snap this window"
+    window.close()
+
+
+def test_the_snapping_styles_draw_no_frame() -> None:
+    # The styles above would normally bring back a caption bar and borders.
+    # WM_NCCALCSIZE is answered so the client area fills the whole window.
+    if sys.platform != "win32":
+        pytest.skip("window styles are a Windows concern")
+    import ctypes
+    from ctypes import wintypes
+
+    app = QApplication.instance() or QApplication([])
+    if app.platformName() == "offscreen":
+        pytest.skip("no native window exists to carry the styles")
+    window = ResultWindow()
+    window.show()
+    app.processEvents()
+
+    user32 = ctypes.windll.user32
+    hwnd = int(window.winId())
+    outer, inner = wintypes.RECT(), wintypes.RECT()
+    user32.GetWindowRect(hwnd, ctypes.byref(outer))
+    user32.GetClientRect(hwnd, ctypes.byref(inner))
+
+    assert (outer.right - outer.left) == (inner.right - inner.left), "a border appeared"
+    assert (outer.bottom - outer.top) == (inner.bottom - inner.top), "a caption appeared"
     window.close()

@@ -51,6 +51,22 @@ from .translation_pairs import TranslationPair, format_translation_pairs, parse_
 
 
 WM_NCHITTEST = 0x0084
+WM_NCCALCSIZE = 0x0083
+
+# Windows decides whether a window can be snapped with Win+Arrow from its
+# native style bits, not from how it is painted. A frameless Qt window is a
+# bare WS_POPUP, which the shell will not snap or tile, so these are added
+# back and the frame they would draw is then taken away in WM_NCCALCSIZE.
+GWL_STYLE = -16
+WS_CAPTION = 0x00C00000
+WS_THICKFRAME = 0x00040000
+WS_MINIMIZEBOX = 0x00020000
+WS_MAXIMIZEBOX = 0x00010000
+SWP_FRAMECHANGED = 0x0020
+SWP_NOMOVE = 0x0002
+SWP_NOSIZE = 0x0001
+SWP_NOZORDER = 0x0004
+
 HTCLIENT = 1
 HTLEFT = 10
 HTRIGHT = 11
@@ -1146,6 +1162,7 @@ class ResultWindow(QWidget):
         )
         self.setMinimumSize(600, 430)
         self.resize(760, 550)
+        self._enable_window_snapping()
         self._theme = "system"
         self._painted_theme = resolve_theme("system")
         self.setStyleSheet(build_window_style(self._painted_theme))
@@ -1782,10 +1799,37 @@ class ResultWindow(QWidget):
         user32.SetWindowPos(hwnd, wintypes.HWND(HWND_TOPMOST), 0, 0, 0, 0, flags)
         user32.SetWindowPos(hwnd, wintypes.HWND(HWND_NOTOPMOST), 0, 0, 0, 0, flags)
 
+    def _enable_window_snapping(self) -> None:
+        """Let Win+Arrow, drag-to-edge and the taskbar treat this as a window.
+
+        The shell goes by the native style bits. Adding them back would also
+        bring back the caption and borders, so nativeEvent answers
+        WM_NCCALCSIZE with a client area that fills the window and nothing is
+        drawn after all.
+        """
+        if sys.platform != "win32":
+            return
+        hwnd = int(self.winId())  # forces the native window to exist
+        user32 = ctypes.windll.user32
+        user32.GetWindowLongW.restype = ctypes.c_long
+        user32.SetWindowLongW.restype = ctypes.c_long
+        style = user32.GetWindowLongW(hwnd, GWL_STYLE) & 0xFFFFFFFF
+        style |= WS_THICKFRAME | WS_CAPTION | WS_MINIMIZEBOX | WS_MAXIMIZEBOX
+        user32.SetWindowLongW(hwnd, GWL_STYLE, ctypes.c_long(style))
+        user32.SetWindowPos(
+            hwnd, None, 0, 0, 0, 0,
+            SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER,
+        )
+
     def nativeEvent(self, event_type, message):  # noqa: N802, ANN001
-        if sys.platform == "win32" and not self.isMaximized():
+        if sys.platform == "win32":
             msg = wintypes.MSG.from_address(int(message))
-            if msg.message == WM_NCHITTEST:
+            if msg.message == WM_NCCALCSIZE and msg.wParam:
+                # Client area == window rect, so the caption and borders that
+                # the snapping styles ask for take up no space.
+                return True, 0
+            # Maximized, the edges belong to the screen, not to a resize grip.
+            if msg.message == WM_NCHITTEST and not self.isMaximized():
                 user32 = ctypes.windll.user32
                 user32.ScreenToClient.argtypes = (
                     wintypes.HWND,
