@@ -120,7 +120,7 @@ Created on first launch at:
 | :------------------ | :--------------------------- | :------------------------------------------------------------------------------ |
 | `text_hotkey`       | `Alt+C`                      | Selection-translation shortcut                                                 |
 | `screenshot_hotkey` | `Alt+S`                      | Screenshot-translation shortcut                                                |
-| `model`             | `gpt-5.6-sol`                | Passed to `codex exec --model`; leave empty to use the current Codex default   |
+| `model`             | `gpt-6.2-sol`                | Passed to `codex exec --model`; leave empty to use the current Codex default   |
 | `reasoning_effort`  | `high`                       | Sets `model_reasoning_effort`; leave empty to omit it                          |
 | `timeout_seconds`   | `120`                        | Give up if Codex has not answered by then                                      |
 | `clipboard_wait_ms` | `220`                        | How long to wait for the source app to fill the clipboard                      |

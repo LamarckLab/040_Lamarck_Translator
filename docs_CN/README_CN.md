@@ -120,7 +120,7 @@ python -m lamarck_translator
 | :------------------ | :---------------- | :----------------------------------------------------------- |
 | `text_hotkey`       | `Alt+C`           | 划词翻译快捷键                                              |
 | `screenshot_hotkey` | `Alt+S`           | 截图翻译快捷键                                              |
-| `model`             | `gpt-5.6-sol`     | 传给 `codex exec --model`；留空则用当前 Codex 默认模型      |
+| `model`             | `gpt-6.2-sol`     | 传给 `codex exec --model`；留空则用当前 Codex 默认模型      |
 | `reasoning_effort`  | `high`            | 设置 `model_reasoning_effort`；留空则不传                   |
 | `timeout_seconds`   | `120`             | 超过这个秒数 Codex 还没返回就放弃                           |
 | `clipboard_wait_ms` | `220`             | 等待源程序把内容写进剪贴板的时长                            |

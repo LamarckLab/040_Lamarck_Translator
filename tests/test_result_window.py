@@ -32,15 +32,15 @@ def show_pairs(window, source, response):
 
 
 def test_backend_info_line_names_the_model_and_effort_in_use() -> None:
-    assert format_backend_info("gpt-5.6-sol", "high") == (
-        "Powered by Codex  ·  gpt-5.6-sol  ·  high effort"
+    assert format_backend_info("gpt-6.2-sol", "high") == (
+        "Powered by Codex  ·  gpt-6.2-sol  ·  high effort"
     )
     # an empty model means "whatever Codex defaults to"
     assert format_backend_info("", "high") == (
         "Powered by Codex  ·  Codex default model  ·  high effort"
     )
     # an empty effort is not passed to codex, so it is not advertised either
-    assert format_backend_info("gpt-5.6-sol", "  ") == "Powered by Codex  ·  gpt-5.6-sol"
+    assert format_backend_info("gpt-6.2-sol", "  ") == "Powered by Codex  ·  gpt-6.2-sol"
 
 
 def test_result_window_is_not_permanently_on_top() -> None:
@@ -107,10 +107,10 @@ def test_header_subtitle_follows_the_configured_backend() -> None:
     QApplication.instance() or QApplication([])
     window = ResultWindow()
 
-    window.set_backend_info("gpt-5.6-sol", "high")
+    window.set_backend_info("gpt-6.2-sol", "high")
 
     assert window.subtitle_label.text() == (
-        "Powered by Codex  ·  gpt-5.6-sol  ·  high effort"
+        "Powered by Codex  ·  gpt-6.2-sol  ·  high effort"
     )
     window.close()
 

@@ -7,6 +7,8 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from .config import DEFAULT_MODEL
+
 
 class BackendError(RuntimeError):
     """Raised when Codex cannot produce a translation."""
@@ -14,7 +16,7 @@ class BackendError(RuntimeError):
 
 @dataclass(slots=True)
 class CodexCLIBackend:
-    model: str = "gpt-5.6-sol"
+    model: str = DEFAULT_MODEL
     reasoning_effort: str = "high"
     timeout_seconds: int = 120
     executable: str = "codex"

@@ -13,12 +13,20 @@ DEFAULT_PROMPT = (
     "不要扩写，不要加入原文没有的信息，不要使用 Markdown 标题，只输出译文。"
 )
 
+DEFAULT_MODEL = "gpt-6.2-sol"
+
+# Models that earlier versions wrote into config.json as their default. The
+# value was put there by the app, not chosen by the user, so leaving it alone
+# would pin an existing install to a model nobody picked. Only these exact
+# strings are replaced; anything else in the field is the user's own choice.
+SUPERSEDED_MODELS = frozenset({"gpt-5.6-sol"})
+
 
 @dataclass(slots=True)
 class AppConfig:
     text_hotkey: str = "Alt+C"
     screenshot_hotkey: str = "Alt+S"
-    model: str = "gpt-5.6-sol"
+    model: str = DEFAULT_MODEL
     reasoning_effort: str = "high"
     timeout_seconds: int = 120
     clipboard_wait_ms: int = 220
@@ -44,7 +52,12 @@ def load_config(path: Path | None = None) -> AppConfig:
     raw = json.loads(path.read_text(encoding="utf-8-sig"))
     allowed = {field.name for field in fields(AppConfig)}
     values = {key: value for key, value in raw.items() if key in allowed}
-    return AppConfig(**values)
+    config = AppConfig(**values)
+
+    if config.model in SUPERSEDED_MODELS:
+        config.model = DEFAULT_MODEL
+        save_config(config, path)
+    return config
 
 
 def save_config(config: AppConfig, path: Path | None = None) -> None:
