@@ -24,8 +24,13 @@ def build_image_prompt(system_prompt: str) -> str:
         "2. 每个 source 必须保留截图中对应的英文原文，不得翻译、改写、概括或省略；"
         "translation 是准确的简体中文译文。\n"
         "3. 按截图从上到下、从左到右的阅读顺序排列句对。\n"
-        "4. 只输出一个合法 JSON 对象，不要使用 Markdown 代码块或添加解释。\n"
-        '5. JSON 结构必须为：{"pairs":[{"source":"English sentence.",'
+        "4. 数学符号一律写成可直接阅读的纯文本，使用 Unicode 字符"
+        "（如 Δ、ℝ、α、ε、×、∈、⊙、Σ、√、上标 ʷᵗ ᵏ、下标 ᵢ ₑ ₕ）；"
+        "不要输出 LaTeX 命令或分隔符，\\mathbf、\\mathrm、\\boldsymbol、\\in、"
+        "\\times、\\( \\)、\\[ \\]、$ 等一律禁止。"
+        "Unicode 无法表示时，改用 H^wt、d_e、ℝ^(L×d_e) 这类线性写法。\n"
+        "5. 只输出一个合法 JSON 对象，不要使用 Markdown 代码块或添加解释。\n"
+        '6. JSON 结构必须为：{"pairs":[{"source":"English sentence.",'
         '"translation":"中文译文。"}]}。\n'
-        '6. 如果截图中没有可辨认的英文，输出：{"pairs":[]}。'
+        '7. 如果截图中没有可辨认的英文，输出：{"pairs":[]}。'
     )
