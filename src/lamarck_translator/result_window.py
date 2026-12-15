@@ -8,10 +8,11 @@ from ctypes import wintypes
 
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (
     QColor,
     QCursor,
+    QDesktopServices,
     QFont,
     QGuiApplication,
     QIcon,
@@ -77,6 +78,9 @@ HTBOTTOM = 15
 HTBOTTOMLEFT = 16
 HTBOTTOMRIGHT = 17
 RESIZE_BORDER_DIP = 7
+
+AUTHOR_CREDIT = "Developed by L. Mingkai"
+AUTHOR_URL = "https://github.com/LamarckLab"
 
 DEFAULT_PAIR_FONT_PX = 15
 MIN_PAIR_FONT_PX = 10
@@ -739,6 +743,58 @@ class MaximizeRestoreButton(QPushButton):
             )
 
 
+class CreditLabel(QLabel):
+    """The author credit, which opens the author's page when clicked.
+
+    A QLabel with a rich-text <a> would be simpler, but it comes with the
+    browser's own link colour and underline, and this line was styled to match
+    the account line above it. Drawing the hover state instead keeps the
+    resting appearance exactly as it was.
+    """
+
+    clicked = Signal()
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(AUTHOR_CREDIT, parent)
+        self.setObjectName("creditLabel")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip(AUTHOR_URL)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
+        self._pressed = False
+
+    def enterEvent(self, event: QEvent) -> None:  # noqa: N802
+        self._set_underlined(True)
+        super().enterEvent(event)
+
+    def leaveEvent(self, event: QEvent) -> None:  # noqa: N802
+        self._pressed = False
+        self._set_underlined(False)
+        super().leaveEvent(event)
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._pressed = True
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        # Only a press and release both inside the label counts, so dragging
+        # off it is a way to change your mind.
+        if event.button() == Qt.MouseButton.LeftButton and self._pressed:
+            self._pressed = False
+            if self.rect().contains(event.position().toPoint()):
+                event.accept()
+                self.clicked.emit()
+                return
+        super().mouseReleaseEvent(event)
+
+    def _set_underlined(self, underlined: bool) -> None:
+        font = self.font()
+        font.setUnderline(underlined)
+        self.setFont(font)
+
+
 class SettingsButton(QPushButton):
     """Opens the settings panel. Drawn, like the other title-bar buttons."""
 
@@ -1323,11 +1379,8 @@ class ResultWindow(QWidget):
         self.close_button.setToolTip("Hide this window")
         self.close_button.clicked.connect(self.hide)
 
-        self.credit_label = QLabel("Developed by L. Mingkai")
-        self.credit_label.setObjectName("creditLabel")
-        self.credit_label.setTextInteractionFlags(
-            Qt.TextInteractionFlag.TextSelectableByMouse
-        )
+        self.credit_label = CreditLabel()
+        self.credit_label.clicked.connect(self.open_author_page)
         hint_stack = QVBoxLayout()
         hint_stack.setContentsMargins(0, 0, 0, 0)
         hint_stack.setSpacing(3)
@@ -1642,6 +1695,10 @@ class ResultWindow(QWidget):
             widget.style().unpolish(widget)
             widget.style().polish(widget)
             widget.update()
+
+    def open_author_page(self) -> None:
+        """Hand the author's page to whatever browser the machine uses."""
+        QDesktopServices.openUrl(QUrl(AUTHOR_URL))
 
     def close_job(self, job_id: int) -> None:
         """Forget one translation, by its cross or by Ctrl+W.

@@ -2,9 +2,10 @@ import sys
 
 import pytest
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
-from PySide6.QtGui import QEnterEvent, QKeyEvent
+from PySide6.QtGui import QEnterEvent, QKeyEvent, QMouseEvent
 from PySide6.QtWidgets import QApplication
 
+from lamarck_translator import result_window
 from lamarck_translator.history import SELECTION
 from lamarck_translator.result_window import (
     HTBOTTOM,
@@ -16,6 +17,7 @@ from lamarck_translator.result_window import (
     HTTOP,
     HTTOPLEFT,
     HTTOPRIGHT,
+    AUTHOR_URL,
     CLOSE_ICON_INSET,
     GWL_STYLE,
     HistoryTab,
@@ -908,4 +910,79 @@ def test_the_snapping_styles_draw_no_frame() -> None:
 
     assert (outer.right - outer.left) == (inner.right - inner.left), "a border appeared"
     assert (outer.bottom - outer.top) == (inner.bottom - inner.top), "a caption appeared"
+    window.close()
+
+
+def _click(label, inside: bool = True) -> None:
+    # A label with no geometry has an empty rect, which contains() rejects, so
+    # the release would never count as being on the label.
+    assert not label.rect().isEmpty(), "lay the window out before clicking"
+    spot = QPointF(label.width() / 2, label.height() / 2)
+    away = QPointF(label.width() + 40, label.height() + 40)
+    for kind, at in ((QEvent.Type.MouseButtonPress, spot),
+                     (QEvent.Type.MouseButtonRelease, spot if inside else away)):
+        label.event(QMouseEvent(kind, at, at, Qt.MouseButton.LeftButton,
+                                Qt.MouseButton.LeftButton,
+                                Qt.KeyboardModifier.NoModifier))
+
+
+def _laid_out_window(app):
+    window = ResultWindow()
+    window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+    window.resize(820, 560)
+    window.show()
+    app.processEvents()
+    window.layout().activate()
+    app.processEvents()
+    return window
+
+
+def test_clicking_the_credit_opens_the_author_page(monkeypatch) -> None:
+    # Patch the opener itself rather than the window method: _build_ui has
+    # already connected the real one, and reassigning the attribute would
+    # leave that connection live, opening a browser during the test.
+    app = QApplication.instance() or QApplication([])
+    window = _laid_out_window(app)
+
+    opened: list[str] = []
+    monkeypatch.setattr(result_window.QDesktopServices, "openUrl",
+                        lambda url: opened.append(url.toString()))
+
+    _click(window.credit_label)
+
+    assert opened == ["https://github.com/LamarckLab"]
+    assert AUTHOR_URL == "https://github.com/LamarckLab"
+    window.close()
+
+
+def test_dragging_off_the_credit_does_not_open_anything(monkeypatch) -> None:
+    app = QApplication.instance() or QApplication([])
+    window = _laid_out_window(app)
+
+    opened: list[str] = []
+    monkeypatch.setattr(result_window.QDesktopServices, "openUrl",
+                        lambda url: opened.append(url.toString()))
+
+    # Press on it, release somewhere else: a way to change your mind.
+    _click(window.credit_label, inside=False)
+
+    assert opened == []
+    window.close()
+
+
+def test_the_credit_underlines_only_while_hovered() -> None:
+    QApplication.instance() or QApplication([])
+    window = ResultWindow()
+    label = window.credit_label
+
+    assert not label.font().underline(), "at rest it looks like the account line"
+    assert label.cursor().shape() == Qt.CursorShape.PointingHandCursor
+    assert label.toolTip() == AUTHOR_URL
+
+    spot = QPointF(label.width() / 2, label.height() / 2)
+    label.enterEvent(QEnterEvent(spot, spot, spot))
+    assert label.font().underline(), "hovering says it can be clicked"
+
+    label.leaveEvent(QEvent(QEvent.Type.Leave))
+    assert not label.font().underline()
     window.close()
